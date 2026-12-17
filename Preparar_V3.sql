@@ -1,0 +1,2 @@
+USE sgh_bd;
+ALTER TABLE sgh_grade_matriz ADD COLUMN IF NOT EXISTS cor CHAR(7) DEFAULT NULL;
