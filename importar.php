@@ -1,7 +1,8 @@
 <?php
 session_start();
 require_once __DIR__.'/config/conexao.php';
-$prof = $pdo->query("SELECT id, COALESCE(NULLIF(nome_exibicao,''),nome), materia_fixa,nome FROM sgh_professores WHERE ativo=1 AND tipo='Professor' ORDER BY nome_exibicao")->fetchAll(PDO::FETCH_NUM);
+$extra=$pdo->query("SHOW COLUMNS FROM sgh_professores LIKE 'aliases_excel'")->fetchColumn()?",aliases_excel":"";
+$prof = $pdo->query("SELECT id, COALESCE(NULLIF(nome_exibicao,''),nome), materia_fixa,nome{$extra} FROM sgh_professores WHERE ativo=1 AND tipo='Professor' ORDER BY nome_exibicao")->fetchAll(PDO::FETCH_NUM);
 if(isset($_GET['lista'])){
     header('Content-Type: application/json');
     header('Cache-Control: no-store');
@@ -35,4 +36,4 @@ body{margin:0;color:#273243;font:14px 'Segoe UI',sans-serif}main{padding:32px 4%
 const token=<?= json_encode($_SESSION['excel_token']) ?>;
 const prof=<?php echo json_encode($prof,JSON_HEX_TAG); ?>;
 const tur=<?php echo json_encode($tur,JSON_HEX_TAG); ?>;
-</script><script src="leitura.js?v=31"></script></html>
+</script><script src="leitura.js?v=60"></script></html>

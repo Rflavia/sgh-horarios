@@ -81,10 +81,10 @@ try{
 <!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Grade matriz | Único</title>
 <link rel="stylesheet" href="matriz3.css?v=32">
 <header><img id="logo" src="unico.webp" alt="Único Educacional"><strong>Grade matriz</strong><a href="views/cadastros.php">Cadastros</a><a href="views/grade_provas.php">Provas e substituições</a><a href="views/tv.php" target="_blank">Modo TV ↗</a><a class="primary" href="importar.php">↑　Importar Excel</a></header>
-<main><nav><button id="ant">‹</button><select id="dia"></select><button id="prox">›</button><button id="diario"></button><button id="semana">Imprimir semana</button><button id="undo" <?= ($undo['hash']??null)===$hash?'':'disabled' ?>>↶　Desfazer</button></nav>
+<main><nav><button id="ant">‹</button><select id="dia"></select><button id="prox">›</button><button id="diario"></button><button id="semana">Imprimir semana</button><button id="total" title="As três séries e todos os dias em uma folha A2">Imprimir em uma folha</button><button id="undo" <?= ($undo['hash']??null)===$hash?'':'disabled' ?>>↶　Desfazer</button></nav>
 <section><nav id="abas"></nav><h1 id="ano"></h1><div id="quadro"></div></section>
 <p>Clique para editar · Arraste para trocar aulas · Botão direito para destacar · A impressão inclui as três séries.</p></main>
 <dialog id="modal"><form method="dialog"><button style="float:right">×</button></form><h2 id="titulo"></h2><label>Professor<select id="p"></select></label><label>Segundo professor<select id="q"></select></label><button class="primary" id="salvar">Salvar aula</button><details><summary>Mover ou trocar aula</summary><select id="destDia"></select><select id="destTur"></select><select id="destHora"></select><button id="mover">Mover ou trocar</button></details></dialog>
 <dialog id="paleta"><form method="dialog"><button style="float:right">×</button></form><h2>Destacar aula</h2><div id="cores"></div></dialog>
 <script>const [tur,bl,pr,grade,hash,token]=<?=json_encode([$tur,$bl,$pr,(object)$grade,$hash,$_SESSION['matriz3']],JSON_HEX_TAG)?>;</script>
-<script src="matriz3.js?v=32"></script><script src="pdf3.js?v=32"></script></html>
+<script src="matriz3.js?v=<?=hash_file('sha256',__DIR__.'/matriz3.js')?>"></script><script src="pdf3.js?v=<?=hash_file('sha256',__DIR__.'/pdf3.js')?>"></script></html>

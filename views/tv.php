@@ -1,452 +1,208 @@
 <?php
-// views/tv.php - MODO TELÃO (COM SELETOR DE MODO OFICIAL / PROVAS E VISUAL IGUAL À IMPRESSÃO)
-require_once '../config/conexao.php';
-
-// Permite escolher a data (padrão: hoje)
-$data_ativa = isset($_GET['data']) ? $_GET['data'] : date('Y-m-d');
-$dia_semana_matriz = (int)date('w', strtotime($data_ativa)); // 0 = Dom, 1 = Seg, ..., 6 = Sáb
-
-$nomes_dias_semana = [
-    0 => 'DOMINGO',
-    1 => 'SEGUNDA-FEIRA',
-    2 => 'TERÇA-FEIRA',
-    3 => 'QUARTA-FEIRA',
-    4 => 'QUINTA-FEIRA',
-    5 => 'SEXTA-FEIRA',
-    6 => 'SÁBADO'
-];
-$nome_dia_extenso = $nomes_dias_semana[$dia_semana_matriz] ?? '';
-
-// Verifica se há grade especial/provas iniciada para a data selecionada
-$stmtCheck = $pdo->prepare("SELECT * FROM sgh_dias_especiais WHERE data_especial = ?");
-$stmtCheck->execute([$data_ativa]);
-$dia_iniciado = $stmtCheck->rowCount() > 0;
-$config_dia = $dia_iniciado ? $stmtCheck->fetch(PDO::FETCH_ASSOC) : null;
-
-// Opção de modo: 'oficial' (Grade Matriz) ou 'provas' (Grade de Provas / Substituições)
-// Se não for passado na URL, exibe 'provas' automaticamente caso o dia especial exista, senão 'oficial'
-$modo_exibicao = isset($_GET['modo']) ? $_GET['modo'] : ($dia_iniciado ? 'provas' : 'oficial');
-
-// Cores fiéis ao imprimir_semana.php para cada série
-$cores_series = [
-    '1ª SÉRIE' => ['fundo' => '#d9a5a5', 'borda' => '#7f1d1d'], // Rosa Velho / Bordô
-    '2ª SÉRIE' => ['fundo' => '#a5b4d9', 'borda' => '#1e3a8a'], // Azul Suave / Azul Escuro
-    '3ª SÉRIE' => ['fundo' => '#a5d9a5', 'borda' => '#14532d']  // Verde Suave / Verde Escuro
-];
-
-// Estruturas
-$turmas = $pdo->query("SELECT * FROM sgh_turmas ORDER BY ordem ASC")->fetchAll(PDO::FETCH_ASSOC);
-$blocos = $pdo->query("SELECT * FROM sgh_horarios_bloco ORDER BY ordem ASC")->fetchAll(PDO::FETCH_ASSOC);
-
-// Numeração garantida nos blocos (ex: 6ª Aula e 7ª Aula)
-$contador_aula_base = 0;
-foreach ($blocos as &$bloco_ref) {
-    if ($bloco_ref['tipo'] !== 'Intervalo') {
-        $contador_aula_base++;
-        $desc_limpa = trim($bloco_ref['descricao']);
-        if (mb_strtolower($desc_limpa, 'UTF-8') === 'aula' || empty($desc_limpa)) {
-            $bloco_ref['descricao_exibicao'] = $contador_aula_base . 'ª Aula';
-        } else {
-            $bloco_ref['descricao_exibicao'] = $desc_limpa;
-        }
-    } else {
-        $bloco_ref['descricao_exibicao'] = $bloco_ref['descricao'];
-    }
+date_default_timezone_set('America/Sao_Paulo');
+header('Cache-Control: no-store');
+require_once __DIR__.'/../config/conexao.php';
+$pdo->setAttribute(PDO::ATTR_ERRMODE,PDO::ERRMODE_EXCEPTION);
+function tvRows($sql,$args=[]){
+ global $pdo;
+ $st=$pdo->prepare($sql);$st->execute($args);return $st->fetchAll(PDO::FETCH_NUM);
 }
-unset($bloco_ref);
-
-// AGRUPAR TURMAS POR SÉRIE
-$turmas_por_serie = [];
-foreach ($turmas as $t) {
-    $turmas_por_serie[$t['serie']][] = $t;
-}
-
-// Carregar os horários conforme o modo selecionado (usando nome_exibicao)
-$grade = [];
-if ($modo_exibicao === 'provas' && $dia_iniciado) {
-    $stmtGrade = $pdo->prepare("
-        SELECT gd.turma_id, gd.bloco_id, gd.tipo_registro, 
-               COALESCE(NULLIF(p.nome_exibicao, ''), p.nome) as nome, p.materia_fixa, p.tipo 
-        FROM sgh_grade_diaria gd 
-        JOIN sgh_professores p ON gd.professor_id = p.id 
-        WHERE gd.data_especial = ?
-    ");
-    $stmtGrade->execute([$data_ativa]);
-} else {
-    $stmtGrade = $pdo->prepare("
-        SELECT gm.turma_id, gm.bloco_id, 'Matriz' as tipo_registro, 
-               COALESCE(NULLIF(p.nome_exibicao, ''), p.nome) as nome, p.materia_fixa, p.tipo 
-        FROM sgh_grade_matriz gm 
-        JOIN sgh_professores p ON gm.professor_id = p.id 
-        WHERE gm.dia_semana = ?
-    ");
-    $stmtGrade->execute([$dia_semana_matriz]);
-}
-
-while ($row = $stmtGrade->fetch(PDO::FETCH_ASSOC)) {
-    $grade[$row['turma_id'] . '_' . $row['bloco_id']] = $row;
-}
-
-$blocos_exibir = $blocos;
-if ($modo_exibicao === 'provas' && $dia_iniciado && !empty($config_dia['horarios_invertidos'])) {
-    $blocos_exibir = array_reverse($blocos);
+try{
+ $date=$_GET['data']??date('Y-m-d');
+ $dt=DateTimeImmutable::createFromFormat('!Y-m-d',$date);
+ if(!$dt||$dt->format('Y-m-d')!==$date)throw new Exception();
+ $day=(int)$dt->format('N');
+ $mode=$_GET['modo']??'auto';
+ if(!in_array($mode,['auto','oficial','provas'],true))$mode='auto';
+ $pdo->beginTransaction();
+ $cfg=tvRows('SELECT horarios_invertidos,titulo_faixa,posicao_faixa_bloco_id FROM sgh_dias_especiais WHERE data_especial=?',[$date]);
+ $special=$mode!=='oficial'&&count($cfg)>0;
+ $tur=tvRows('SELECT id,serie,nome FROM sgh_turmas ORDER BY ordem,id');
+ $bl=tvRows('SELECT id,LEFT(hora_inicio,5),LEFT(hora_fim,5),tipo FROM sgh_horarios_bloco ORDER BY ordem,id');
+ $pr=tvRows("SELECT id,COALESCE(NULLIF(nome_exibicao,''),nome),materia_fixa,tipo FROM sgh_professores");
+ $table=$special?'sgh_grade_diaria':'sgh_grade_matriz';
+ $cols=array_column(tvRows("SHOW COLUMNS FROM $table"),0);
+ $fields=[];
+ foreach(['parceiro_id','materia_a','materia_b','cor'] as $col)$fields[]=in_array($col,$cols,true)?$col:'NULL';
+ $sql='SELECT turma_id,bloco_id,professor_id,'.implode(',',$fields)." FROM $table WHERE ".($special?'data_especial':'dia_semana').'=?';
+ $cells=[];
+ foreach(tvRows($sql,[$special?$date:$day]) as $r)$cells[$r[0].'-'.$r[1]]=array_slice($r,2);
+ $bands=[];
+ if($special&&tvRows("SHOW TABLES LIKE 'sgh_tarjas'"))
+  $bands=tvRows('SELECT serie,descricao,bloco_inicio_id,bloco_fim_id,cor_fundo,cor_texto FROM sgh_tarjas WHERE data_prova=? ORDER BY id',[$date]);
+ $pdo->commit();
+ if(!$special)$cfg=[];
+ $out=json_encode(compact('date','day','mode','special','tur','bl','pr','cells','bands','cfg'),JSON_HEX_TAG|JSON_INVALID_UTF8_SUBSTITUTE|JSON_THROW_ON_ERROR);
+ if(isset($_GET['json'])){header('Content-Type: application/json');exit($out);}
+}catch(Throwable $e){
+ if($pdo->inTransaction())$pdo->rollBack();
+ http_response_code(500);exit('Não foi possível carregar o telão. Confira a data e a conexão com o banco.');
 }
 ?>
-<!DOCTYPE html>
-<html lang="pt-PT">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <!-- Atualiza a página a cada 5 minutos mantendo os parâmetros da URL -->
-    <meta http-equiv="refresh" content="300"> 
-    <title>Painel TV - Único Educacional</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-    <style>
-        body { 
-            background-color: #f1f5f9; 
-            color: #000; 
-            font-family: 'Inter', sans-serif; 
-            overflow: hidden; 
-            margin: 0; 
-        }
-        
-        /* Cabeçalho Fixo no Topo com Controles */
-        .tv-header { 
-            background-color: #1e293b; 
-            color: #fff;
-            padding: 10px 24px; 
-            border-bottom: 3px solid #0f172a; 
-            display: flex; 
-            justify-content: space-between; 
-            align-items: center; 
-            z-index: 100; 
-            position: relative; 
-            height: 68px;
-        }
-        
-        /* Container de Rolagem Automática */
-        .tv-scroll-container {
-            height: calc(100vh - 68px);
-            overflow-y: auto;
-            overflow-x: hidden;
-            padding: 20px 25px;
-            scroll-behavior: smooth;
-        }
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Telão | Único Educacional</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:white;color:#1b222d;font:clamp(12px,1vw,24px) Arial,sans-serif;display:grid;grid-template-rows:auto 1fr auto;height:100vh;height:100dvh;overflow:hidden}
+header,footer,nav,.group{display:flex;align-items:center;gap:.65em}
+header{padding:.6vh 1vw;border-bottom:1px solid #e2e4e8;background:white;flex-wrap:wrap}
+img{width:6.6em;max-height:4vh;object-fit:contain;margin-right:1em}
+#today{font-weight:bold;font-size:1.12em;border-left:1px solid #ddd;padding-left:1.3em}
+time{font-size:1.4em;font-weight:bold;font-variant-numeric:tabular-nums}
+nav{margin-left:auto;flex-wrap:wrap}
+button,select,input{font:inherit;background:white;color:inherit;cursor:pointer;border:1px solid #dddfe3;border-radius:.55em;padding:.56em .72em}
+button:hover,select:hover{border-color:#de3928}
+#full,.on{background:#dc3927;color:white;border-color:#dc3927}
+main{display:grid;grid-auto-rows:minmax(0,1fr);gap:1.45vh;padding:.45vh .8vw .9vh;min-height:0}
+article{display:grid;grid-template-rows:2.6vh minmax(0,1fr);min-height:0}
+h1{margin:auto;font:bold min(1.08vw,2vh) Arial;color:#111}
+.grid{display:grid;column-gap:.38vw;min-height:0}
+.grid>*{min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;text-align:center;overflow:hidden;color:#121212}
+.room,.clock,.cell,.day{border:1px solid #777}
+.room{font:bold italic min(.84vw,1.64vh) Arial;background:var(--tone)}
+.day{writing-mode:vertical-rl;transform:rotate(180deg);background:#fffdd6;font-size:min(.77vw,1.5vh);letter-spacing:.08em}
+.clock,.cell{border-top:0;white-space:pre-line;font-size:min(.71vw,1.42vh);line-height:1.04}
+.clock{font-size:min(.55vw,1.13vh);font-variant-numeric:tabular-nums}
+.start{border-top:1px solid #777}
+.cell span,.band span{flex:none;white-space:nowrap}
+.free{color:#797e86;font-style:italic}
+.band{font:700 min(2.95vw,5.9vh)/1 Arial}
+footer{justify-content:center;color:#a73422;font-weight:bold;font-size:.82em}
+footer:has(#notice:empty){display:none}
+#source{color:#636872;font-size:.85em}
+html:fullscreen header>:not(img),html:fullscreen footer{display:none}
+html:fullscreen body{grid-template-rows:minmax(0,1fr);cursor:none}
+html:fullscreen header{position:absolute;top:.15vh;left:.8vw;padding:0;border:0;background:transparent;pointer-events:none}
+html:fullscreen img{width:5vw;height:2.7vh;object-position:left center;margin:0}
+@media(display-mode:fullscreen){
+ header>:not(img),footer{display:none}
+ body{grid-template-rows:minmax(0,1fr);cursor:none}
+ body header{position:absolute;top:.15vh;left:.8vw;padding:0;border:0;background:transparent;pointer-events:none}
+ header img{width:5vw;height:2.7vh;object-position:left center;margin:0}
+}
+@media(max-width:1150px){header{gap:.45em;padding:.65vh 1vw}button,select,input{padding:.3em}nav{font-size:11px}}
+</style></head><body>
+<header><img src="../unico.webp" alt="Único Educacional"><span id="today"></span>
+<span id="source"></span><nav><input type="date" id="date" aria-label="Data"><button id="now">Hoje</button>
+<select id="mode" aria-label="Grade exibida"><option value="auto">Automático</option><option value="oficial">Matriz normal</option><option value="provas">Provas e substituições</option></select>
+<button id="full">⛶ Tela cheia</button></nav><time id="time"></time></header>
+<main id="stage"></main>
+<footer><span id="notice" role="status"></span></footer>
+<script>
+const initial=<?= $out ?>;
+const abbr={'Matemática':'Mat','Geografia':'Geo','História':'His','Física':'Fís','Química':'Quí','Biologia':'Bio','Língua Portuguesa':'Por','Literatura':'Lit','Gramática':'Gram','Redação':'Red','Filosofia':'Fil','Sociologia':'Soc','Artes Visuais':'Vis','Artes Cênicas':'Cên','Música':'Mús','Educação Física':'Ed. Fís','Inglês':'Ing','Língua Espanhola':'Esp','Não informada':''}
+const $=id=>document.getElementById(id),days=['','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado','Domingo']
+const demo=location.protocol==='file:'||document.title.startsWith('Prévia')
+const url=new URL(location.href),stage=$('stage')
+let data=initial,refreshing=false
+function el(parent,tag,text='',cls=''){
+ const node=document.createElement(tag);node.textContent=text;node.className=cls;parent.append(node);return node
+}
+function ink(c){
+ const [r,g,b]=c.slice(1).match(/../g).map(v=>parseInt(v,16))
+ return r*.299+g*.587+b*.114<130?'white':'#151719'
+}
+function sheet(se,i){
+ const {tur,bl,cells,pr,bands,cfg}=data
+ const people=new Map(pr.map(r=>[+r[0],r]))
+ const rooms=tur.filter(t=>t[1]===se)
+ const page=el(stage,'article')
+ el(page,'h1',(i+1)+'º ANO — ENSINO MÉDIO')
+ const grid=el(page,'div','','grid')
+ grid.style.setProperty('--tone',['#e3a6a5','#f9d7b7','#a9c5e5'][i%3])
+ grid.style.gridTemplateColumns='1.15vw 2.45vw repeat('+rooms.length+',minmax(0,1fr))'
+ const blocks=+cfg[0]?.[0]?[...bl].reverse():[...bl]
+ const legacy=cfg[0]?.[1],pos=blocks.findIndex(b=>b[0]==cfg[0]?.[2])
+ if(legacy&&pos>=0)blocks.splice(pos,0,['old','','','Aviso'])
+ grid.style.gridTemplateRows='.81fr '+blocks.map(b=>b[3]==='Aula'?'1fr':b[3]==='Aviso'?'.78fr':'.36fr').join(' ')
+ function put(x,y,cls,text='',w=1,h=1){
+  const e=el(grid,'div',text,cls);e.style.gridArea=y+' / '+(x+1)+' / span '+h+' / span '+w;return e
+ }
+ put(0,2,'day',days[data.day].split('-')[0].toUpperCase(),1,blocks.length)
+ rooms.forEach((t,j)=>put(j+2,1,'room',t[2]))
+ const covered=new Set()
+ for(const [s,text,a,z,bg,fg] of bands){
+  if(s!==se)continue
+  const p=blocks.findIndex(b=>b[0]==a),q=blocks.findIndex(b=>b[0]==z)
+  if(p<0||q<0)continue
+  const start=Math.min(p,q),stop=Math.max(p,q)
+  for(let n=start;n<=stop;n++)covered.add(n)
+  const box=put(2,start+2,'band','',rooms.length,stop-start+1)
+  box.style.backgroundColor=bg||'#b5b5b5';box.style.color=fg||'#000';el(box,'span',text)
+ }
+ blocks.forEach(([id,a,z,type],n)=>{
+  const y=n+2
+  const edge=n===0||blocks[n-1][3]!=='Aula'||covered.has(n-1)?' start':''
+  if(type==='Aula')put(1,y,'clock'+edge,a+'\n'+z)
+  if(covered.has(n))return
+  if(type==='Aviso'){const box=put(2,y,'band','',rooms.length);box.style.background='#bbb';el(box,'span',legacy);return}
+  if(type!=='Aula')return
+  rooms.forEach(([t],j)=>{
+   const v=cells[t+'-'+id]||[],box=put(j+2,y,'cell'+edge)
+   if(/^#[0-9a-f]{6}$/i.test(v[4])){box.style.backgroundColor=v[4];box.style.color=ink(v[4])}
+   if(!v[0]){el(box,'span','Livre','free');return}
+   const labels=[]
+   for(let m=0;m<2;m++)if(v[m]){
+    const p=people.get(+v[m]),subject=v[m+2]||p?.[2]||'',short=abbr[subject]??subject
+    labels.push((p?.[1]||'Ver cadastro').toUpperCase()+(short?'\u00a0('+short.replaceAll(' ','\u00a0')+')':''))
+   }
+   el(box,'span',labels.join(' / '))
+  })
+ })
+ return page
+}
+function fit(){
+ const nodes=[...stage.querySelectorAll('.cell span,.band span,.room,.day,.clock')]
+ for(const x of nodes)x.style.fontSize=''
+ const sizes=nodes.map(x=>{
+  const box=x.tagName==='SPAN'?x.parentElement:x
+  const size=parseFloat(getComputedStyle(x).fontSize)
+  const scale=Math.min(1,(box.clientWidth-2)/Math.max(1,x.scrollWidth),box.clientHeight/Math.max(1,x.scrollHeight))
+  return scale<1?Math.max(1,size*scale*.98)+'px':''
+ })
+ nodes.forEach((x,i)=>x.style.fontSize=sizes[i])
+}
+function render(){
+ stage.replaceChildren()
+ $('date').value=data.date;$('mode').value=data.mode
+ $('today').textContent=days[data.day]+'  ·  '+data.date.split('-').reverse().join('/')
+ $('source').textContent=(demo?'Prévia · ':'')+(data.special?'Provas e substituições':data.mode==='provas'?'Sem alterações salvas · Matriz normal':'Matriz normal')
+ const series=[...new Set(data.tur.map(t=>t[1]))]
+ series.forEach(sheet)
+ if(!series.length)el(stage,'h2','Nenhuma turma cadastrada')
+ fit()
+}
+$('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{$('notice').textContent='Use F11 para tela cheia'}}
+document.onfullscreenchange=()=>{$('full').textContent=document.fullscreenElement?'Sair':'⛶ Tela cheia';fit()}
+window.onresize=fit
+if(window.ResizeObserver)new ResizeObserver(fit).observe(stage)
 
-        /* Ocultar barra de rolagem mas permitir scroll */
-        .tv-scroll-container::-webkit-scrollbar { display: none; }
-        .tv-scroll-container { -ms-overflow-style: none; scrollbar-width: none; }
+function clock(){$('time').textContent=new Date().toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo'})}
+clock();setInterval(clock,1000)
+function navigate(){
+ url.searchParams.set('modo',$('mode').value)
+ location.assign(url.href)
+}
+if(!demo){
+ $('mode').onchange=navigate
+ $('date').onchange=()=>{if($('date').value){url.searchParams.set('data',$('date').value);navigate()}}
+ $('now').onclick=()=>{url.searchParams.delete('data');navigate()}
+ setInterval(async()=>{
+  if(refreshing)return
+  refreshing=true
+  try{
+   const req=new URL(location.href);req.searchParams.set('json','1')
+   const res=await fetch(req,{cache:'no-store',signal:AbortSignal.timeout(10000)})
+   if(!res.ok)throw Error()
+   const updated=await res.json()
+   if(JSON.stringify(updated)!==JSON.stringify(data)){
+    data=updated;render()
+   }
+   $('notice').textContent=''
+  }catch{$('notice').textContent='Sem atualização · Última grade disponível'}
+  finally{refreshing=false}
+ },30000)
+}
+render()
 
-        /* Blocos por Série (Inspirado no imprimir_semana.php) */
-        .serie-container { 
-            margin-bottom: 35px; 
-            background-color: #fff; 
-            padding: 15px;
-            border-radius: 8px;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.08);
-        }
-        
-        .serie-title { 
-            color: #000; 
-            font-size: 1.35rem; 
-            font-weight: 900; 
-            margin: 0 0 8px 0; 
-            text-transform: uppercase; 
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        /* Tabelas Estilo Impressão Semanal */
-        .tabela-matriz { 
-            width: 100%; 
-            table-layout: fixed; 
-            border-collapse: collapse;
-        }
-        
-        .tabela-matriz th, .tabela-matriz td {
-            border: 1px solid #000;
-            text-align: center;
-            vertical-align: middle;
-            overflow: hidden;
-            padding: 6px 4px;
-        }
-
-        /* Cabeçalho Colorido da Série */
-        .tabela-header {
-            border: 2px solid var(--cor-borda);
-            background-color: var(--cor-fundo);
-            margin-bottom: 6px;
-        }
-        
-        .tabela-header th {
-            font-size: 0.90rem;
-            font-weight: 900;
-            color: #000;
-            text-transform: uppercase;
-            border: 1px solid var(--cor-borda);
-            padding: 10px 4px;
-        }
-
-        /* Corpo do Horário */
-        .tabela-corpo {
-            border: 2px solid var(--cor-borda);
-        }
-
-        .th-hora {
-            width: 115px;
-            background-color: #f8fafc;
-        }
-        .hora-desc {
-            font-size: 0.90rem;
-            font-weight: 900;
-            color: #000;
-            display: block;
-            line-height: 1.1;
-        }
-        .hora-relogio {
-            font-size: 0.78rem;
-            font-weight: 600;
-            color: #333;
-            display: block;
-            margin-top: 2px;
-        }
-
-        .celula-aula {
-            height: 62px;
-            background-color: #fff;
-        }
-
-        .nome-prof { 
-            font-weight: 900; 
-            font-size: 0.92rem; 
-            display: block; 
-            color: #000; 
-            line-height: 1.15;
-        }
-        .materia-prof { 
-            font-size: 0.72rem; 
-            color: #333; 
-            font-weight: 700; 
-            display: block;
-            margin-top: 2px;
-            text-transform: uppercase;
-        }
-
-        /* Linha de Intervalo Contínua e Fina (Sem Texto, igual a imprimir_semana.php) */
-        .tr-intervalo th, .tr-intervalo td {
-            background-color: #cbd5e1 !important;
-            height: 7px !important;
-            padding: 0 !important;
-            border-top: 1px solid #000 !important;
-            border-bottom: 1px solid #000 !important;
-        }
-        
-        /* Destaques de Substituição e Prova */
-        .registro-Substituicao { background-color: #fef08a !important; }
-        .registro-Prova { background-color: #bae6fd !important; }
-        .faixa-inversao { 
-            background-color: #000 !important; 
-            color: #fff !important; 
-            font-size: 1.05rem; 
-            font-weight: 900; 
-            letter-spacing: 2px; 
-            text-transform: uppercase; 
-            padding: 8px !important;
-        }
-    </style>
-</head>
-<body>
-
-    <div class="tv-header shadow-sm">
-        <div class="d-flex align-items-center gap-3">
-            <h4 class="m-0 fw-black text-white">
-                <i class="bi bi-tv me-2 text-warning"></i>ÚNICO EDUCACIONAL
-            </h4>
-            <span class="text-secondary">|</span>
-            <span class="fw-bold text-warning fs-5">
-                <?= $nome_dia_extenso ?> (<?= date('d/m/Y', strtotime($data_ativa)) ?>)
-            </span>
-        </div>
-
-        <!-- Seletor de Modo: Horário Oficial vs Prova / Substituições -->
-        <div class="d-flex align-items-center gap-2">
-            <form method="GET" class="d-flex align-items-center gap-2 m-0">
-                <input type="hidden" name="modo" value="<?= htmlspecialchars($modo_exibicao) ?>">
-                <input type="date" name="data" value="<?= htmlspecialchars($data_ativa) ?>" class="form-control form-control-sm fw-bold bg-dark text-white border-secondary" style="width: 140px;" onchange="this.form.submit()">
-            </form>
-
-            <div class="btn-group btn-group-sm ms-2" role="group">
-                <a href="?data=<?= urlencode($data_ativa) ?>&modo=oficial" class="btn <?= $modo_exibicao === 'oficial' ? 'btn-success fw-bold' : 'btn-outline-light' ?>">
-                    <i class="bi bi-calendar-check me-1"></i> Horário Oficial
-                </a>
-                <a href="?data=<?= urlencode($data_ativa) ?>&modo=provas" class="btn <?= $modo_exibicao === 'provas' ? 'btn-danger fw-bold' : 'btn-outline-light' ?>">
-                    <i class="bi bi-journal-text me-1"></i> Provas / Substituições
-                </a>
-            </div>
-
-            <button type="button" id="btnToggleScroll" class="btn btn-sm btn-outline-warning ms-2 fw-bold" title="Pausar/Retomar Rolagem Automática">
-                <i class="bi bi-pause-fill"></i> Rolagem
-            </button>
-        </div>
-    </div>
-
-    <div class="tv-scroll-container" id="scrollArea">
-        
-        <?php if ($modo_exibicao === 'provas' && !$dia_iniciado): ?>
-            <div class="alert alert-warning text-center fw-bold shadow-sm my-4">
-                <i class="bi bi-exclamation-triangle-fill me-2"></i>
-                Não há grade de Provas/Substituições iniciada para <?= date('d/m/Y', strtotime($data_ativa)) ?>. Exibindo o Horário Oficial da Matriz.
-            </div>
-        <?php endif; ?>
-
-        <?php foreach ($turmas_por_serie as $serie_nome => $turmas_da_serie): ?>
-            <?php 
-                $cor_fundo = $cores_series[$serie_nome]['fundo'] ?? '#d9a5a5';
-                $cor_borda = $cores_series[$serie_nome]['borda'] ?? '#7f1d1d';
-            ?>
-            
-            <div class="serie-container" style="--cor-fundo: <?= $cor_fundo ?>; --cor-borda: <?= $cor_borda ?>;">
-                <div class="serie-title">
-                    <span><?= htmlspecialchars($serie_nome) ?> - ENSINO MÉDIO</span>
-                    <?php if ($modo_exibicao === 'provas' && $dia_iniciado): ?>
-                        <span class="badge bg-danger" style="font-size: 0.8rem;">MODO PROVAS / SUBSTITUIÇÕES</span>
-                    <?php else: ?>
-                        <span class="badge bg-success" style="font-size: 0.8rem;">HORÁRIO OFICIAL</span>
-                    <?php endif; ?>
-                </div>
-
-                <!-- CABEÇALHO COLORIDO ISOLADO (Igual a imprimir_semana.php) -->
-                <table class="tabela-matriz tabela-header">
-                    <colgroup>
-                        <col style="width: 115px;">
-                        <?php foreach ($turmas_da_serie as $t): ?>
-                            <col>
-                        <?php endforeach; ?>
-                    </colgroup>
-                    <thead>
-                        <tr>
-                            <th>HORÁRIO</th>
-                            <?php foreach ($turmas_da_serie as $t): ?>
-                                <th><?= htmlspecialchars($t['nome']) ?></th>
-                            <?php endforeach; ?>
-                        </tr>
-                    </thead>
-                </table>
-
-                <!-- CORPO DO HORÁRIO -->
-                <table class="tabela-matriz tabela-corpo">
-                    <colgroup>
-                        <col style="width: 115px;">
-                        <?php foreach ($turmas_da_serie as $t): ?>
-                            <col>
-                        <?php endforeach; ?>
-                    </colgroup>
-                    <tbody>
-                        <?php foreach ($blocos_exibir as $b): ?>
-                            
-                            <!-- Faixa Preta Transversal (Caso ativa no modo Provas) -->
-                            <?php if($modo_exibicao === 'provas' && $dia_iniciado && isset($config_dia['posicao_faixa_bloco_id']) && $config_dia['posicao_faixa_bloco_id'] == $b['id']): ?>
-                                <tr>
-                                    <td colspan="<?= count($turmas_da_serie) + 1 ?>" class="faixa-inversao">
-                                        <?= htmlspecialchars($config_dia['titulo_faixa'] ?? '') ?>
-                                    </td>
-                                </tr>
-                            <?php endif; ?>
-
-                            <?php if ($b['tipo'] === 'Intervalo'): ?>
-                                <!-- LINHA FINA DE INTERVALO SEM TEXTO -->
-                                <tr class="tr-intervalo">
-                                    <th></th>
-                                    <td colspan="<?= count($turmas_da_serie) ?>"></td>
-                                </tr>
-                            <?php else: ?>
-                                <tr>
-                                    <th class="th-hora">
-                                        <span class="hora-desc"><?= htmlspecialchars($b['descricao_exibicao']) ?></span>
-                                        <span class="hora-relogio"><?= date('H:i', strtotime($b['hora_inicio'])) ?> - <?= date('H:i', strtotime($b['hora_fim'])) ?></span>
-                                    </th>
-                                    
-                                    <?php foreach ($turmas_da_serie as $t): ?>
-                                        <?php 
-                                            $chave = $t['id'] . '_' . $b['id'];
-                                            $tem_aula = isset($grade[$chave]);
-                                            
-                                            $classe = '';
-                                            if ($tem_aula && $modo_exibicao === 'provas') {
-                                                if ($grade[$chave]['tipo_registro'] === 'Substituicao') $classe = 'registro-Substituicao';
-                                                if ($grade[$chave]['tipo'] === 'Monitor' || $grade[$chave]['tipo_registro'] === 'Prova') $classe = 'registro-Prova';
-                                            }
-                                        ?>
-                                        <td class="celula-aula <?= $classe ?>">
-                                            <?php if($tem_aula): ?>
-                                                <span class="nome-prof"><?= htmlspecialchars($grade[$chave]['nome']) ?></span>
-                                                <span class="materia-prof">(<?= htmlspecialchars($grade[$chave]['materia_fixa']) ?>)</span>
-                                            <?php else: ?>
-                                                <span class="text-muted" style="font-style: italic; font-size: 0.75rem;">Livre</span>
-                                            <?php endif; ?>
-                                        </td>
-                                    <?php endforeach; ?>
-                                </tr>
-                            <?php endif; ?>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
-
-        <?php endforeach; ?>
-
-    </div>
-
-    <!-- Script de Auto-Rolagem Suave para a TV com Botão de Pausa -->
-    <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            const scrollArea = document.getElementById('scrollArea');
-            const btnToggle = document.getElementById('btnToggleScroll');
-            let scrollStep = 1; 
-            let delay = 45; 
-            let isScrollingDown = true;
-            let pauseTime = 3500; 
-            let isPaused = false;
-            let manualStop = false;
-
-            btnToggle.addEventListener('click', function() {
-                manualStop = !manualStop;
-                if (manualStop) {
-                    btnToggle.innerHTML = '<i class="bi bi-play-fill"></i> Rolagem';
-                    btnToggle.classList.replace('btn-outline-warning', 'btn-warning');
-                } else {
-                    btnToggle.innerHTML = '<i class="bi bi-pause-fill"></i> Rolagem';
-                    btnToggle.classList.replace('btn-warning', 'btn-outline-warning');
-                }
-            });
-
-            function autoScroll() {
-                if (isPaused || manualStop) return;
-
-                if (isScrollingDown) {
-                    scrollArea.scrollTop += scrollStep;
-                    if (scrollArea.scrollTop + scrollArea.clientHeight >= scrollArea.scrollHeight - 2) {
-                        isScrollingDown = false;
-                        isPaused = true;
-                        setTimeout(() => { isPaused = false; }, pauseTime);
-                    }
-                } else {
-                    scrollArea.scrollTop -= scrollStep;
-                    if (scrollArea.scrollTop <= 0) {
-                        isScrollingDown = true;
-                        isPaused = true;
-                        setTimeout(() => { isPaused = false; }, pauseTime);
-                    }
-                }
-            }
-
-            if (scrollArea.scrollHeight > scrollArea.clientHeight) {
-                setInterval(autoScroll, delay);
-            }
-        });
-    </script>
-</body>
-</html>
+</script></body></html>

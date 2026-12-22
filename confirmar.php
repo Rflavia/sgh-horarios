@@ -1,17 +1,35 @@
 <?php
-// Uso exclusivo na cópia de desenvolvimento.
 session_start();
 header('Content-Type: application/json; charset=UTF-8');
+header('Cache-Control: no-store');
 function exigir($ok,$msg){
     if (!$ok) throw new DomainException($msg);
 }
 try {
-    exigir(in_array($_SERVER['REMOTE_ADDR'],['::1','127.0.0.1'],true)
-        && $_SERVER['REQUEST_METHOD']==='POST' && !empty($_SESSION['excel_token'])
-        && hash_equals($_SESSION['excel_token'],$_SERVER['HTTP_X_SGH']??''),'Acesso local necessário. Reabra a importação.');
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        header('Allow: POST');
+        http_response_code(405);
+        throw new DomainException('Confirme pela tela de importação.');
+    }
+    $local = in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1','::1'], true)
+        && in_array($_SERVER['SERVER_ADDR'] ?? '', ['127.0.0.1','::1'], true);
+    if (!$local && !isset($_SESSION['usuario_id'])) {
+        http_response_code(401);
+        throw new DomainException('Entre no painel do Único e reabra a importação.');
+    }
+    $token = $_SESSION['excel_token'] ?? null;
+    if (!is_string($token) || $token === '' || !hash_equals($token, $_SERVER['HTTP_X_SGH'] ?? '')) {
+        http_response_code(403);
+        throw new DomainException('A prévia expirou. Reabra a importação e selecione a planilha novamente.');
+    }
     require __DIR__.'/config/conexao.php';
     $pdo->setAttribute(PDO::ATTR_ERRMODE,PDO::ERRMODE_EXCEPTION);
-    exigir($pdo->query('SELECT DATABASE()')->fetchColumn()==='sgh_bd','Confira o banco local.');
+    $banco = $pdo->query('SELECT DATABASE()')->fetchColumn();
+    if ($banco === 'u639398302_editoraunico') {
+        exigir(isset($_SESSION['usuario_id']), 'Entre no painel do Único e reabra a importação.');
+    } else {
+        exigir($local && $banco === 'sgh_bd', 'Confira o banco configurado na conexão do módulo Horários.');
+    }
     $body=json_decode(file_get_contents('php://input'),true,32,JSON_THROW_ON_ERROR);
     $pdo->beginTransaction();
     $old=$pdo->query('SELECT * FROM sgh_grade_matriz ORDER BY id FOR UPDATE')->fetchAll(PDO::FETCH_ASSOC);
@@ -57,9 +75,9 @@ try {
     $ins=$pdo->prepare('INSERT INTO sgh_grade_matriz(dia_semana,turma_id,bloco_id,professor_id,parceiro_id,materia_a,materia_b) VALUES(?,?,?,?,?,?,?)');
     foreach($novos as $row) $ins->execute($row);
     $pdo->commit();
-    unset($_SESSION['excel_token']);
+    unset($_SESSION['excel_token'], $_SESSION['excel_hash']);
     echo json_encode(['ok'=>true]);
 } catch(Throwable $e){
     if(isset($pdo)&&$pdo->inTransaction()) $pdo->rollBack();
-    echo json_encode(['erro'=>$e instanceof DomainException?$e->getMessage():'Falha na gravação. Confira se executou Preparar.sql no banco local.']);
+    echo json_encode(['erro'=>$e instanceof DomainException?$e->getMessage():'Falha ao salvar. Peça ao administrador para conferir a conexão e as tabelas do módulo Horários.']);
 }

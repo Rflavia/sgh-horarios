@@ -1,0 +1,76 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f7f8fa;color:#232730;font:14px Arial,sans-serif}
+header,nav,#tabs,#tags,aside,.pair,.switch{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+header{background:white;padding:12px 2%;gap:30px;border-bottom:1px solid #e6e7ea}
+header img{width:84px}a{text-decoration:none;color:#474e58}strong,#status{color:#c73325}
+main{padding:18px 1.6%}button,input,select{font:inherit;color:inherit;border-radius:7px;background:white;border:1px solid #dfe2e7;padding:9px 12px;cursor:pointer}
+button:hover{border-color:#e54835}button:disabled{opacity:.45;cursor:default}
+.red{background:#df3928;color:white;border-color:#df3928}
+#status{margin-left:auto;font-size:13px}input{accent-color:#db3826}
+#tags button{margin-top:10px;padding:6px 10px;font-size:12px}
+section{border:1px solid #e4e7ea;border-radius:12px;background:white;padding:14px;margin:14px 0;overflow:auto}
+#tabs,aside{justify-content:center}#tabs button{border:none;font-weight:bold;font-size:13px}
+.selected{color:#bc281b;background:#ffebe6}
+article{display:none;min-width:1130px}article.active{display:block}
+h2{text-align:center;font-size:18px;margin:15px 0}
+.grid{display:grid;grid-template-columns:22px 55px repeat(var(--n),minmax(0,1fr));column-gap:6px;--head:32px;--row:clamp(58px,7.3vh,86px);--gap:28px}
+.grid>*{display:flex;align-items:center;justify-content:center;text-align:center;border-radius:0;min-width:0;min-height:0;padding:1px}
+.room,.time,.cell,.vertical,.stripe{border:1px solid #95999e}
+.room{background:var(--tone);font:bold italic 13px Arial}
+.vertical{writing-mode:vertical-rl;transform:rotate(180deg);background:#fffbd3;font-weight:bold;letter-spacing:1px}
+.time{white-space:pre-line;font-size:12px}
+.cell,.time{border-top:0}
+.cell{font:400 clamp(12px,.86vw,17px)/1.13 Arial;flex-direction:column;gap:2px}
+.cell span,.stripe span{display:block;width:100%;overflow-wrap:anywhere;flex:none}
+.cell:hover,.stripe:hover{outline:2px solid #e44832;outline-offset:-2px}
+.free,footer{color:#707783;font-size:12px}
+.break,.hour{font-weight:bold;letter-spacing:1px}
+.stripe{font:bold clamp(20px,2.3vw,44px)/1.03 Arial}
+dialog,#palette{background:white;border:1px solid #e8e9eb;border-radius:16px;box-shadow:0 10px 40px #17243526;padding:20px;color:#20232a}
+dialog{width:min(455px,95vw)}dialog::backdrop{background:#15202e59}
+form{display:grid;gap:15px}form h2{text-align:left;margin:0}
+label:not(.switch){display:grid;gap:6px;font-size:13px;font-weight:bold}
+form input,form select{width:100%;min-width:0;font-weight:400;font-size:14px}
+form .switch input{width:auto}.pair>*{flex:1;min-width:0}
+input[type=color]{padding:2px;height:34px;border-radius:6px}
+#sample{padding:10px;text-align:center;font-weight:bold;overflow-wrap:anywhere}
+aside{justify-content:end}#remove{margin-right:auto;color:#bf2c20}
+#palette{position:fixed;z-index:10;width:258px;padding:16px;font-size:13px}
+#colors{display:grid;grid-template-columns:repeat(6,1fr);gap:9px;margin:14px 0}
+#colors button{border-radius:50%;border:1px solid #0001;padding:0;width:29px;height:29px}
+#colors button:hover{outline:2px solid #333;outline-offset:2px}
+#custom{width:30px}
+@media(max-width:900px){header{gap:12px}#status{margin-left:0}}
+@page{size:A4 landscape;margin:6mm}
+.printing{background:white;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.printing header,.printing nav,.printing #tabs,.printing footer,.printing #tags,.printing #palette,.printing dialog{display:none}
+.printing main,.printing section{margin:0;padding:0;border:none;overflow:visible}
+.printing #sheets{width:284mm;position:relative}
+.printing #sheets:before{content:'';position:absolute;width:15mm;height:6mm;background:url('../unico.webp') left top/contain no-repeat}
+.printing article{display:block;min-width:0;height:65mm;break-inside:avoid}
+.printing h2{height:6mm;line-height:6mm;font-size:10pt;margin:0}
+.printing .grid{grid-template-columns:4mm 8mm repeat(var(--n),minmax(0,1fr));column-gap:1mm;--head:5mm;--row:6.25mm;--gap:3mm}
+.printing .grid>*{padding:0;letter-spacing:0;outline:0}
+.printing .room,.printing .hour{font-size:7pt}
+.printing .time,.printing .break{font-size:5.4pt}
+.printing .cell,.printing .free{font:400 6.7pt/1.02 Arial;gap:0}
+.printing .vertical{font-size:6.5pt}
+.printing .stripe{font:bold 18pt/1 Arial}
+
+@media print{
+body{background:white;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+body header,body nav,body #tabs,body footer,body #tags,body #palette,body dialog{display:none}
+body main,body section{margin:0;padding:0;border:none;overflow:visible}
+body #sheets{width:284mm;position:relative}
+body #sheets:before{content:'';position:absolute;width:15mm;height:6mm;background:url('../unico.webp') left top/contain no-repeat}
+body article{display:block;min-width:0;height:65mm;break-inside:avoid}
+body h2{height:6mm;line-height:6mm;font-size:10pt;margin:0}
+body .grid{grid-template-columns:4mm 8mm repeat(var(--n),minmax(0,1fr));column-gap:1mm;--head:5mm;--row:6.25mm;--gap:3mm}
+body .grid>*{padding:0;letter-spacing:0;outline:0}
+body .room,body .hour{font-size:7pt}
+body .time,body .break{font-size:5.4pt}
+body .cell,body .free{font:400 6.7pt/1.02 Arial;gap:0}
+body .vertical{font-size:6.5pt}
+body .stripe{font:bold 18pt/1 Arial}
+
+}

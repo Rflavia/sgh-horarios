@@ -27,13 +27,23 @@ async function gravar(op,extra={}){
  }catch(e){busy=false;alert(e.message)}
 }
 $('undo').onclick=()=>gravar('undo')
+$('undo').title='Desfazer a última alteração (Ctrl+Z)'
+$('undo').setAttribute('aria-keyshortcuts','Control+z Meta+z')
+document.addEventListener('keydown',e=>{
+ if(e.defaultPrevented||e.isComposing||e.repeat||e.shiftKey||e.altKey||
+    !(e.ctrlKey||e.metaKey)||e.key.toLowerCase()!=='z')return
+ if(e.target.isContentEditable||e.target.closest('input,textarea,select')||
+    document.querySelector('dialog[open]')||busy||drag||$('undo').disabled)return
+ e.preventDefault()
+ $('undo').click()
+})
 $('salvar').onclick=()=>gravar('editar',{p:$('p').value,q:$('q').value})
 $('mover').onclick=()=>gravar('mover',{j:['destDia','destTur','destHora'].map(id=>$(id).value).join('-')})
 for(const [nome,c] of Object.entries({Amarelo:'#fff272',Verde:'#96edaf',Azul:'#a3cff9',Rosa:'#ffb8d3',Lilás:'#d7b6ff',Laranja:'#ffc990',Cinza:'#d4d9df','Remover cor':''})){
  const b=btn($('cores'),c?'':nome,()=>gravar('cor',{cor:c}));b.title=nome;b.setAttribute('aria-label',nome);b.style.background=c
 }
 function mostrar(next=s){
- document.documentElement.style.setProperty('--lado',next<s?'-32px':'32px')
+
  s=(next+series.length)%series.length
  url.searchParams.set('dia',d);url.searchParams.set('serie',s);history.replaceState(null,'',url);document.documentElement.style.setProperty('--tom',['#e3a6a5','#f9d7b7','#a9c5e5'][s]);$('ano').textContent=(s+1)+'º ANO — ENSINO MÉDIO'
  $('dia').value=d;$('diario').textContent='Imprimir '+dias[d-1].toLowerCase()
@@ -43,7 +53,7 @@ function mostrar(next=s){
  btn(abas,'›',()=>mostrar(s+1))
  const rooms=tur.filter(t=>t[1]===series[s])
  $('quadro').replaceChildren()
- const table=el($('quadro'),'table');table.style.minWidth=(rooms.length+1)*125+'px'
+ const table=el($('quadro'),'table');table.style.animation='none';table.style.minWidth=(rooms.length+1)*125+'px'
  const head=el(table,'tr');el(head,'th');el(head,'th','Hora');rooms.forEach(t=>el(head,'th',t[2]))
  let aula=0
  for(const [id,h,f,tipo] of bl){
@@ -55,12 +65,12 @@ function mostrar(next=s){
    td.tabIndex=0;td.draggable=!!v
    if(v?.[4])td.style.background=v[4]
    if(!v)td.textContent='Livre'
-   for(const [n,m] of nomes(v)){
+   for(const [idx,[n,m]] of nomes(v).entries()){
     const words=n.trim().toUpperCase().split(/\s+/)
     const last=words.pop()
     const line=el(td,'div',words.length?words.join(' ')+' ':'')
     line.className='docente'
-    el(line,'span',last+'\u00a0('+(abbr[m]||m)+')')
+    el(line,'span',last+'\u00a0('+(abbr[m]||m)+')'+(idx===0&&v[1]?' /':''))
    }
    td.onclick=()=>{
     k=key;$('titulo').textContent=nome+' · '+dias[d-1]+' · '+h
@@ -70,9 +80,16 @@ function mostrar(next=s){
    }
    td.onkeydown=e=>{if(e.key==='Enter')td.click()}
    td.oncontextmenu=e=>{if(v){e.preventDefault();k=key;$('paleta').showModal()}}
-   td.ondragstart=e=>{drag=key;e.dataTransfer.setData('text/plain',key)}
+   td.ondragstart=e=>{
+    if(busy||!v){e.preventDefault();return}
+    drag=key
+    e.dataTransfer.effectAllowed='move'
+    e.dataTransfer.setData('text/plain',key)
+    // Evita a cópia flutuante da célula durante a troca.
+    e.dataTransfer.setDragImage(document.createElement('canvas'),0,0)
+   }
    td.ondragend=()=>drag=null
-   td.ondragover=e=>e.preventDefault()
+   td.ondragover=e=>{if(drag){e.preventDefault();e.dataTransfer.dropEffect='move'}}
    td.ondrop=e=>{e.preventDefault();if(drag&&drag!==key)gravar('mover',{k:drag,j:key})}
   }
  }

@@ -44,7 +44,13 @@ function compativel(p,s){
  return !s || norm(materias[s]||s)===m || (s==='POR'&&['GRAMATICA','LITERATURA','REDACAO','PORTUGUES'].includes(m))
 }
 function sugerir(nome,s){
- const exatos=prof.filter(p=>norm(p[1])===nome)
+ const chave=x=>norm(x).replaceAll('.','')
+ const encontrados=prof.filter(p=>[p[1],p[3],...(p[4]||'').split(',')].some(n=>n&&chave(n)===chave(nome)))
+ if(encontrados.length>1){
+  const filtrados=encontrados.filter(p=>compativel(p,s))
+  return filtrados.length===1?filtrados[0]:null
+ }
+ const exatos=encontrados
  if(exatos.length===1)return exatos[0]
  const candidatos=prof.filter(p=>compativel(p,s))
  const completos=candidatos.filter(p=>norm(p[3])===nome ||
