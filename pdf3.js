@@ -19,7 +19,7 @@ function pdf(week,logo,idx,docente){
  if(docente){
   const a=docente, x0=L+55, cw=(W-L-x0+5)/dias.length
   txt(70,10,W-140,20,a.titulo,15,1)
-  txt(L,32,avail,18,a.subtitulo,10.5,1)
+  txt(L,32,avail,18,a.subtitulo,10)
   txt(L,58,50,25,'Hora',11,1)
   dias.forEach((dia,i)=>{
    const x=x0+i*cw
@@ -37,17 +37,17 @@ function pdf(week,logo,idx,docente){
     continue
    }
    box(L,y,50,rh)
-   const passo=Math.min(15,rh/2)
-   ;[inicio,fim].forEach((hora,j)=>txt(L,y+rh/2+(j-1)*passo,50,passo,hora,Math.min(10,passo*.78),1))
+   const passo=Math.min(14,rh/2)
+   ;[inicio,fim].forEach((hora,j)=>txt(L,y+rh/2+(j-1)*passo,50,passo,hora,Math.min(10,passo*.78)))
    colunas.forEach((lista,i)=>{
     const x=x0+i*cw,w=cw-5
     box(x,y,w,rh,lista.length>1?'#fff0eb':'#ffffff')
     if(!lista.length)txt(x,y,w,rh,'-',11)
-    const altura=rh/Math.max(1,lista.length),linha=Math.min(17,altura/2)
+    const altura=rh/Math.max(1,lista.length),linha=Math.min(15,altura/2)
     lista.forEach(({turma,detalhe},j)=>{
      const meio=y+(j+.5)*altura
-     txt(x,meio-linha,w,linha,turma,Math.min(12.5,linha*.78),1)
-     txt(x,meio,w,linha,detalhe,Math.min(10,linha*.72))
+     txt(x,meio-linha,w,linha,turma,Math.min(11,linha*.78))
+     txt(x,meio,w,linha,detalhe,Math.min(9,linha*.72))
     })
    })
    y+=rh

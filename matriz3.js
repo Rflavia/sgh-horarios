@@ -165,8 +165,19 @@ function horariosPorProfessor(){
 }
 
 function iniciarConsultaDocente(){
+ // Instalações com matriz3.css?v=32 podem conservar a folha anterior.
+ const folha=[...document.querySelectorAll('link[rel="stylesheet"]')].find(l=>new URL(l.href).pathname.endsWith('/matriz3.css'))
+ if(folha && getComputedStyle(document.documentElement).getPropertyValue('--sgh-grade').trim()!=='33'){
+  const recurso=new URL(folha.href)
+  recurso.searchParams.set('v','33')
+  folha.href=recurso.href
+ }
  const nav=$('undo').parentElement, painel=$('quadro').parentElement
  const originais=[...nav.children],ajuda=painel.nextElementSibling
+ nav.id='barraGrade'
+ const turma=el(nav,'div')
+ turma.id='acoesTurma'
+ turma.append(...originais)
  const controles=el(nav,'div'),alternar=el(nav,'div')
  controles.id='acoesDocente';alternar.id='alternarGrade'
  const porTurma=btn(alternar,'Por turma',()=>trocar(false))
@@ -196,7 +207,8 @@ function iniciarConsultaDocente(){
   for(const controle of controles.children)controle.disabled=true
  }
  function trocar(docente){
-  for(const item of originais)item.hidden=docente
+  turma.hidden=docente
+  $('undo').hidden=docente
   painel.hidden=docente
   ajuda.hidden=docente
   controles.hidden=ficha.hidden=!docente
