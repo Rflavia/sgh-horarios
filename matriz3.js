@@ -165,12 +165,42 @@ function horariosPorProfessor(){
 }
 
 function iniciarConsultaDocente(){
- // Instalações com matriz3.css?v=32 podem conservar a folha anterior.
- const folha=[...document.querySelectorAll('link[rel="stylesheet"]')].find(l=>new URL(l.href).pathname.endsWith('/matriz3.css'))
- if(folha && getComputedStyle(document.documentElement).getPropertyValue('--sgh-grade').trim()!=='33'){
-  const recurso=new URL(folha.href)
-  recurso.searchParams.set('v','33')
-  folha.href=recurso.href
+ // Em instalações que ainda entregam a folha antiga, aplica os estilos
+ // da consulta junto com o script versionado. Não altera a tabela de turmas.
+ if(getComputedStyle(document.documentElement).getPropertyValue('--sgh-grade').trim()!=='33'){
+  const estilo=document.createElement('style')
+  estilo.id='estiloConsultaDocente'
+  estilo.textContent=`
+#undo{display:none}
+:root{--sgh-grade:33;scrollbar-gutter:stable}
+#barraGrade{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}
+#acoesTurma:not([hidden]),#acoesDocente:not([hidden]),#alternarGrade{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#alternarGrade{grid-column:2;grid-row:1;gap:0;flex-wrap:nowrap}
+#alternarGrade button:first-child{border-radius:7px 0 0 7px}
+#alternarGrade button:last-child{border-radius:0 7px 7px 0}
+#alternarGrade [aria-pressed=true]{background:#e8412c;color:white;border-color:#e8412c}
+#acoesDocente select{max-width:min(65vw,390px)}
+#acoesDocente .imprimirDocente{color:#d03925}
+#fichaDocente{padding:6px 12px 16px;--tom:#e3a6a5}
+#fichaDocente>div{overflow:auto}
+#fichaDocente table{min-width:700px}
+#fichaDocente tr:first-child th{width:auto;background:var(--tom);border:1px solid #7f7373}
+#fichaDocente tr:first-child th:first-child{width:76px;background:white;border:0;font:bold italic 15px Arial;color:inherit}
+#fichaDocente tr:nth-child(2)>th:first-child{writing-mode:horizontal-tb;transform:none;letter-spacing:normal;background:white;border:1px solid #888b90;border-bottom:0;font:600 12px Arial}
+#fichaDocente h1{font:600 17px Arial}
+#fichaDocente tr:first-child th{font:600 14px Arial;white-space:nowrap}
+#fichaDocente tr:first-child th:first-child{font:600 14px Arial}
+#fichaDocente tr:not(:first-child):not(.intervalo) th:first-child{white-space:nowrap;font:400 12px Arial}
+#fichaDocente th small{font-size:12px}
+#fichaDocente td{font:400 14px Arial;cursor:default}
+#fichaDocente .intervalo th{font:600 13px Arial;letter-spacing:1px}
+#fichaDocente td:hover{outline:0;background:white}
+#fichaDocente td small{display:block;font-size:12px;margin-top:3px}
+#fichaDocente td.conflito{background:#fff0eb;color:#af301f}
+#fichaDocente footer{font-weight:500;padding:16px 8px 0;font-size:13px}
+@media(max-width:980px){#barraGrade{grid-template-columns:1fr}#alternarGrade{grid-column:1;justify-self:end}}
+`
+  document.head.append(estilo)
  }
  const nav=$('undo').parentElement, painel=$('quadro').parentElement
  const originais=[...nav.children],ajuda=painel.nextElementSibling
@@ -180,6 +210,7 @@ function iniciarConsultaDocente(){
  turma.append(...originais)
  const controles=el(nav,'div'),alternar=el(nav,'div')
  controles.id='acoesDocente';alternar.id='alternarGrade'
+ alternar.title='Horários V4'
  const porTurma=btn(alternar,'Por turma',()=>trocar(false))
  const porProf=btn(alternar,'Por professor',()=>trocar(true))
  const ficha=el(painel.parentElement,'section')
