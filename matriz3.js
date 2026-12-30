@@ -33,7 +33,7 @@ document.addEventListener('keydown',e=>{
  if(e.defaultPrevented||e.isComposing||e.repeat||e.shiftKey||e.altKey||
     !(e.ctrlKey||e.metaKey)||e.key.toLowerCase()!=='z')return
  if(e.target.isContentEditable||e.target.closest('input,textarea,select')||
-    document.querySelector('dialog[open]')||busy||drag||$('undo').disabled)return
+    document.querySelector('dialog[open]')||busy||drag||$('undo').hidden||$('undo').disabled)return
  e.preventDefault()
  $('undo').click()
 })
@@ -113,3 +113,125 @@ function ajustarNomes(){
 new ResizeObserver(ajustarNomes).observe($('quadro'))
 new MutationObserver(ajustarNomes).observe($('quadro'),{childList:true})
 ajustarNomes()
+
+// Consulta semanal somente leitura. Chaves numéricas distinguem homônimos.
+function horariosPorProfessor(){
+ const agendas=new Map()
+ dias.forEach((_,dia)=>{
+  for(const [bid,,,tipo] of bl){
+   if(tipo!=='Aula')continue
+   for(const [tid,serie,turma] of tur){
+    const aula=grade[[dia+1,tid,bid].join('-')]
+    if(!aula)continue
+    const ids=[+aula[0],+aula[1]]
+    ids.forEach((id,i)=>{
+     if(!id||ids.indexOf(id)!==i)return
+     const cadastro=prof.get(id)
+     if(!agendas.has(id))agendas.set(id,{
+      id,nome:cadastro?.[1]||'Ver cadastro #'+id,
+      materias:new Set(),dias:new Set(),total:0,conflitos:0,
+      linhas:bl.map(([,inicio,fim,tipo])=>({inicio,fim,tipo,colunas:dias.map(()=>[])}))
+     })
+     const a=agendas.get(id)
+     const materia=String(aula[i+2]||cadastro?.[2]||'').trim()
+     if(materia)a.materias.add(materia)
+     const lista=a.linhas[blocos.get(bid)].colunas[dia]
+     if(lista.length===1)a.conflitos++
+     lista.push({turma,serie,materia})
+     a.total++
+     a.dias.add(dia)
+    })
+   }
+  }
+ })
+ const lista=[...agendas.values()].sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR',{sensitivity:'base'})||a.id-b.id)
+ const nomesVistos=new Set(),repetidos=new Set()
+ for(const a of lista){
+  const chave=a.nome.trim().toUpperCase()
+  if(nomesVistos.has(chave))repetidos.add(chave)
+  nomesVistos.add(chave)
+ }
+ for(const a of lista){
+  a.titulo=a.nome.trim().toUpperCase()
+  if(repetidos.has(a.titulo))a.titulo+=' (#'+a.id+')'
+  a.subtitulo=[...a.materias,'Horário semanal'].join(' · ')
+  a.resumo=a.total+(a.total===1?' aula':' aulas')+' na semana   ·   '+a.dias.size+(a.dias.size===1?' dia':' dias')+' de aula'
+  if(a.conflitos)a.resumo+='   ·   Conferir sobreposição de horários'
+  for(const linha of a.linhas)for(const celula of linha.colunas)for(const item of celula){
+   item.detalhe=[item.serie,a.materias.size>1?item.materia:''].filter(Boolean).join(' · ')
+  }
+ }
+ return lista
+}
+
+function iniciarConsultaDocente(){
+ const nav=$('undo').parentElement, painel=$('quadro').parentElement
+ const originais=[...nav.children],ajuda=painel.nextElementSibling
+ const controles=el(nav,'div'),alternar=el(nav,'div')
+ controles.id='acoesDocente';alternar.id='alternarGrade'
+ const porTurma=btn(alternar,'Por turma',()=>trocar(false))
+ const porProf=btn(alternar,'Por professor',()=>trocar(true))
+ const ficha=el(painel.parentElement,'section')
+ ficha.id='fichaDocente'
+ painel.after(ficha)
+ const agendas=horariosPorProfessor()
+ const atual=()=>agendas[escolha.selectedIndex]
+ function avancar(passo){
+  escolha.selectedIndex=(escolha.selectedIndex+passo+agendas.length)%agendas.length
+  desenhar()
+ }
+ const anterior=btn(controles,'‹',()=>avancar(-1))
+ anterior.setAttribute('aria-label','Professor anterior')
+ const escolha=el(controles,'select')
+ escolha.setAttribute('aria-label','Professor')
+ for(const a of agendas)escolha.add(new Option(a.titulo,a.id))
+ escolha.onchange=desenhar
+ const proximo=btn(controles,'›',()=>avancar(1))
+ proximo.setAttribute('aria-label','Próximo professor')
+ const um=btn(controles,'Imprimir professor',()=>imprimir(false,[atual()]))
+ um.className='imprimirDocente'
+ btn(controles,'Imprimir todos',()=>imprimir(false,agendas))
+ if(!agendas.length){
+  escolha.add(new Option('Sem aulas cadastradas',''))
+  for(const controle of controles.children)controle.disabled=true
+ }
+ function trocar(docente){
+  for(const item of originais)item.hidden=docente
+  painel.hidden=docente
+  ajuda.hidden=docente
+  controles.hidden=ficha.hidden=!docente
+  porTurma.setAttribute('aria-pressed',!docente)
+  porProf.setAttribute('aria-pressed',docente)
+  if(docente)desenhar()
+  else ajustarNomes()
+ }
+ function desenhar(){
+  ficha.replaceChildren()
+  const a=atual()
+  if(!a){el(ficha,'h1','Nenhum professor com aulas na grade.');return}
+  const titulo=el(ficha,'h1',a.titulo)
+  el(titulo,'small',a.subtitulo)
+  const tabela=el(el(ficha,'div'),'table')
+  const cab=el(tabela,'tr')
+  el(cab,'th','Hora')
+  for(const dia of dias)el(cab,'th',dia.toUpperCase())
+  for(const {inicio,fim,tipo,colunas} of a.linhas){
+   const tr=el(tabela,'tr')
+   if(tipo!=='Aula'){
+    tr.className='intervalo'
+    el(tr,'th',tipo.toUpperCase()+'　'+inicio+' – '+fim).colSpan=dias.length+1
+    continue
+   }
+   el(el(tr,'th',inicio),'small',fim)
+   for(const lista of colunas){
+    const td=el(tr,'td',lista.length?'':'—')
+    if(lista.length>1)td.className='conflito'
+    for(const item of lista)el(el(td,'div',item.turma),'small',item.detalhe)
+   }
+  }
+  el(ficha,'footer',a.resumo)
+ }
+ trocar(false)
+}
+const blocos=new Map(bl.map(([id],i)=>[id,i]))
+iniciarConsultaDocente()
